@@ -21,9 +21,10 @@ ENV PATH="/root/.deno/bin:${PATH}"
 
 # Instalar yt-dlp y sus dependencias EJS
 RUN python3 -m venv /opt/yt-dlp-venv \
-    && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default]" \
+    && /opt/yt-dlp-venv/bin/pip install --no-cache-dir --upgrade "yt-dlp[default]" \
+    && /opt/yt-dlp-venv/bin/yt-dlp --version \
     && deno --version \
-    && /opt/yt-dlp-venv/bin/yt-dlp --version
+    && ffmpeg -version
 
 ENV YTDLP_PATH=/opt/yt-dlp-venv/bin/yt-dlp
 ENV FFMPEG_LOCATION=/usr/bin
@@ -31,7 +32,7 @@ ENV FFMPEG_LOCATION=/usr/bin
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 
-ENV PORT=8080
-EXPOSE 8080
+ENV PORT=9090
+EXPOSE 9090
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
