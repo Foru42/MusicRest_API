@@ -1,3 +1,4 @@
+
 package com.converter_rest.music.service;
 
 import java.io.IOException;
@@ -28,74 +29,136 @@ public class MusicServiceImp implements MusicService {
     @Value("${ffmpeg.location:}")
     private String ffmpegLocation;
 
+    @Override
     public Path descargar(String url) throws IOException, InterruptedException {
+
         if (url == null || !YOUTUBE_URL.matcher(url).matches()) {
             throw new IllegalArgumentException("URL de YouTube no válida");
         }
 
         Path dir = Files.createTempDirectory("mp3-");
+        Path log = dir.resolve("yt-dlp.log");
+        Process proceso = null;
 
-        List<String> cmd = new ArrayList<>();
-        cmd.add(ytdlpPath);
-        cmd.add("-x");
-        cmd.add("--audio-format");
-        cmd.add("mp3");
-        cmd.add("--audio-quality");
-        cmd.add("0");
-        cmd.add("--no-playlist");
+        try {
+            List<String> cmd = new ArrayList<>();
 
-        cmd.add("--embed-thumbnail");
-        cmd.add("--embed-metadata");
-        cmd.add("--convert-thumbnails");
-        cmd.add("jpg");
-        cmd.add("--ppa");
-        cmd.add("ThumbnailsConvertor:-vf crop=ih:ih");
+            cmd.add(ytdlpPath);
+            cmd.add("--ignore-config");
+            cmd.add("--no-playlist");
+            cmd.add("--no-warnings");
+            cmd.add("--retries");
+            cmd.add("2");
+            cmd.add("--extractor-retries");
+            cmd.add("2");
 
-        cmd.add("-o");
-        cmd.add(dir.resolve("%(title).150s.%(ext)s").toString());
-        if (!ffmpegLocation.isBlank()) {
-            cmd.add("--ffmpeg-location");
-            cmd.add(ffmpegLocation);
-        }
-        cmd.add("--");
-        cmd.add(url);
+            cmd.add("-x");
+            cmd.add("--audio-format");
+            cmd.add("mp3");
+            cmd.add("--audio-quality");
+            cmd.add("0");
 
-        Process proceso = new ProcessBuilder(cmd)
-                .redirectErrorStream(true)
-                .start();
+            cmd.add("--embed-thumbnail");
+            cmd.add("--embed-metadata");
+            cmd.add("--convert-thumbnails");
+            cmd.add("jpg");
+            cmd.add("--ppa");
+            cmd.add("ThumbnailsConvertor:-vf crop=ih:ih");
 
-        String salida = new String(proceso.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            cmd.add("-o");
+            cmd.add(dir.resolve("%(title).150s.%(ext)s").toString());
 
-        if (!proceso.waitFor(TIMEOUT_MINUTOS, TimeUnit.MINUTES)) {
-            proceso.destroyForcibly();
-            borrarDirectorio(dir);
-            throw new IOException("yt-dlp tardó demasiado");
-        }
-        if (proceso.exitValue() != 0) {
-            borrarDirectorio(dir);
-            throw new IOException("yt-dlp falló: " + salida);
-        }
+            if (ffmpegLocation != null && !ffmpegLocation.isBlank()) {
+                cmd.add("--ffmpeg-location");
+                cmd.add(ffmpegLocation);
+            }
 
-        try (Stream<Path> archivos = Files.list(dir)) {
-            return archivos
-                    .filter(p -> p.toString().endsWith(".mp3"))
-                    .findFirst()
-                    .orElseThrow(() -> new IOException("No se generó el mp3"));
+            cmd.add("--");
+            cmd.add(url);
+
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.redirectErrorStream(true);
+            pb.redirectOutput(log.toFile());
+
+            proceso = pb.start();
+
+            boolean terminado = proceso.waitFor(
+                    TIMEOUT_MINUTOS, TimeUnit.MINUTES);
+
+            if (!terminado) {
+                proceso.destroyForcibly();
+                proceso.waitFor();
+
+                throw new IOException(
+                        "yt-dlp superó el tiempo máximo de "
+                                + TIMEOUT_MINUTOS + " minutos");
+            }
+
+            String salida = Files.exists(log)
+                    ? Files.readString(log, StandardCharsets.UTF_8)
+                    : "";
+
+            if (proceso.exitValue() != 0) {
+                throw new IOException("yt-dlp falló:\n" + salida);
+            }
+
+            try (Stream<Path> archivos = Files.list(dir)) {
+                Path mp3 = archivos
+                        .filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString()
+                                .toLowerCase().endsWith(".mp3"))
+                        .findFirst()
+                        .orElseThrow(() -> new IOException(
+                                "yt-dlp terminó sin generar el MP3:\n"
+                                        + salida));
+
+                return mp3;
+            }
+
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            if (proceso != null && proceso.isAlive()) {
+                proceso.destroyForcibly();
+            }
+
+            try {
+                borrarDirectorio(dir);
+            } catch (IOException limpieza) {
+                e.addSuppressed(limpieza);
+            }
+
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+
+            throw e;
         }
     }
 
+    @Override
     public void eliminarTemporal(Path archivo) {
+        if (archivo == null) {
+            return;
+        }
+
         try {
             borrarDirectorio(archivo.getParent());
         } catch (IOException e) {
+            System.err.println(
+                    "No se pudieron eliminar los temporales: "
+                            + e.getMessage());
         }
     }
 
+    @Override
     public void borrarDirectorio(Path dir) throws IOException {
-        if (dir == null || !Files.exists(dir))
+        if (dir == null || !Files.exists(dir)) {
             return;
+        }
+
         try (Stream<Path> paths = Files.walk(dir)) {
-            paths.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
         }
     }
 }
