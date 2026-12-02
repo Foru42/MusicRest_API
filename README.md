@@ -1,39 +1,41 @@
-# Music Converter — API
+# Music Converter — REST API
 
-API REST desarrollada con **Java y Spring Boot** para descargar y convertir el audio de vídeos de YouTube a formato MP3. El proyecto está preparado para desplegarse en **Apache Tomcat** como archivo WAR y utilizarse desde una aplicación frontend.
+REST API developed with **Java and Spring Boot** to download and convert audio from YouTube videos to MP3 format. The project is prepared for deployment to **Apache Tomcat** as a WAR file and integration with a frontend application.
 
-## Tecnologías
+## Technologies
 
 - Java 17
 - Spring Boot
 - Spring Web
-- Apache Tomcat 10.1 o compatible con Jakarta Servlet
-- yt-dlp para obtener el audio de los vídeos
-- FFmpeg para convertir el audio a MP3
+- Apache Tomcat 10.1 or a compatible version supporting Jakarta Servlet
+- **yt-dlp** for extracting audio from videos
+- **FFmpeg** for converting audio to MP3
 
-> La versión de Tomcat debe ser compatible con la versión de Spring Boot y las dependencias utilizadas. El proyecto debe configurarse como WAR para su despliegue externo.
+> The Tomcat version must be compatible with the Spring Boot version and the dependencies used by the project. The application must be packaged as a WAR for external deployment.
 
-## Funcionamiento
+## How It Works
 
-1. El frontend envía la URL de un vídeo de YouTube a la API.
-2. El backend valida el formato de la URL.
-3. `yt-dlp` descarga y extrae el audio.
-4. FFmpeg convierte el audio a MP3 con calidad alta.
-5. Se añade la miniatura y los metadatos cuando es posible.
-6. La API devuelve el archivo MP3 al cliente.
-7. Los archivos temporales se eliminan después de la respuesta.
+1. The frontend sends a YouTube video URL to the API.
+2. The backend validates the URL format.
+3. `yt-dlp` downloads and extracts the audio.
+4. FFmpeg converts the audio to MP3 using the highest quality setting.
+5. The video thumbnail and metadata are embedded when possible.
+6. The API returns the MP3 file to the client.
+7. Temporary files are deleted after the response is processed.
 
-La conversión tiene un tiempo máximo de ejecución de 3 minutos y se deshabilita la descarga de listas de reproducción.
+The conversion process has a maximum execution time of three minutes, and playlist downloads are disabled.
 
-## Endpoints de la API
+## API Endpoints
 
-### Descargar audio en MP3
+### Download Audio as MP3
 
-**Ruta:** `POST /api/download/mp3`
+**Method:** `POST`
+
+**Endpoint:** `/api/download/mp3`
 
 **Content-Type:** `application/json`
 
-Petición de ejemplo:
+Example request:
 
 ```json
 {
@@ -41,83 +43,94 @@ Petición de ejemplo:
 }
 ```
 
-Respuesta correcta:
-- Código HTTP `200 OK`.
-- Contenido binario del archivo MP3.
-- Tipo de contenido `audio/mpeg`.
-- Cabecera `Content-Disposition` para descargar el archivo con su nombre.
+Successful response:
 
-Ejemplo con `curl`:
+- HTTP status: `200 OK`
+- Binary content containing the MP3 file
+- Content type: `audio/mpeg`
+- `Content-Disposition` header to download the file using its filename
+
+Example using `curl`:
 
 ```bash
 curl -X POST "http://localhost:8080/music/api/download/mp3" \
   -H "Content-Type: application/json" \
   -d "{\"url\":\"https://www.youtube.com/watch?v=XXXXXXXXXXX\"}" \
-  --output cancion.mp3
+  --output song.mp3
 ```
 
-La URL completa depende del contexto de despliegue asignado por Tomcat. Si el WAR se llama `music-0.0.1-SNAPSHOT.war`, la ruta normalmente será:
+The full URL depends on the context path assigned by Tomcat.
 
-`http://localhost:8080/music-0.0.1-SNAPSHOT/api/download/mp3`
+If the WAR file is named `music-0.0.1-SNAPSHOT.war`, the endpoint will normally be:
 
-Si se configura el contexto como `/music`, la ruta será:
+```text
+http://localhost:8080/music-0.0.1-SNAPSHOT/api/download/mp3
+```
 
-`http://localhost:8080/music/api/download/mp3`
+If the application is deployed under the `/music` context path, the endpoint will be:
 
-## Configuración
+```text
+http://localhost:8080/music/api/download/mp3
+```
 
-Las propiedades principales se encuentran en `application.properties`:
+## Configuration
+
+The main settings are defined in `application.properties`:
 
 ```properties
 spring.application.name=music
 
 api.cancion.mp3=/api/download/mp3
 
-ytdlp.path=C:/ruta/yt-dlp.exe
-ffmpeg.location=C:/ruta/ffmpeg/bin
+ytdlp.path=C:/path/to/yt-dlp.exe
+ffmpeg.location=C:/path/to/ffmpeg/bin
 ```
 
 ### yt-dlp
 
-La propiedad `ytdlp.path` indica la ruta del ejecutable de `yt-dlp`.
+The `ytdlp.path` property specifies the location of the `yt-dlp` executable.
 
 ### FFmpeg
 
-La propiedad `ffmpeg.location` indica la ubicación de FFmpeg. Debe apuntar a la carpeta donde se encuentran los ejecutables necesarios.
+The `ffmpeg.location` property specifies the directory containing the FFmpeg executables required for audio conversion.
 
-## Despliegue en Apache Tomcat
+**Important:** these paths must match the operating system and directory structure of the server. Windows paths will not work on Linux.
 
-El proyecto está preparado para desplegarse como aplicación web Java mediante un archivo WAR.
+For deployment to different environments, avoid committing machine-specific paths to the repository. Use environment variables or external configuration instead.
 
-### 1. Configurar el empaquetado
+## Deployment to Apache Tomcat
 
-En el `pom.xml`, el proyecto debe utilizar:
+The project is prepared to run as a Java web application using a WAR file.
+
+### 1. Configure WAR packaging
+
+In `pom.xml`, set the packaging type to:
 
 ```xml
 <packaging>war</packaging>
 ```
 
-La dependencia del servidor Tomcat debe declararse con alcance `provided`, según la configuración compatible con la versión de Spring Boot utilizada.
+The Tomcat dependency must use the `provided` scope, according to the Spring Boot version and dependency configuration.
 
-La clase principal de Spring Boot debe extender `SpringBootServletInitializer` y sobrescribir `configure()` para permitir el despliegue externo.
+The main Spring Boot application class must extend `SpringBootServletInitializer` and override `configure()` to support deployment to an external servlet container.
 
-### 2. Generar el WAR
+### 2. Build the WAR file
 
-Ejecuta desde la raíz del proyecto:
+Run the following command from the project root on Windows:
 
 ```powershell
 .\mvnw.cmd clean package
 ```
 
-El archivo generado estará normalmente en:
+The generated file will normally be located at:
 
 ```text
 target/music-0.0.1-SNAPSHOT.war
 ```
 
-### 3. Desplegar
+### 3. Deploy the application
 
-Copia el WAR al directorio `webapps` de Tomcat:
+Copy the WAR file into the Tomcat `webapps` directory:
 
 ```text
 apache-tomcat/
@@ -125,18 +138,45 @@ apache-tomcat/
     └── music-0.0.1-SNAPSHOT.war
 ```
 
-Arranca o reinicia Tomcat y comprueba los logs para verificar que la aplicación se ha desplegado correctamente.
+Start or restart Tomcat and check the server logs to verify that the application has deployed successfully.
 
-### 4. Probar la API
+### 4. Test the API
 
-Con Tomcat ejecutándose en el puerto `8080`, utiliza la ruta correspondiente al nombre del WAR:
+With Tomcat running on port `8080`, use the endpoint corresponding to the deployed WAR context:
 
 ```text
 http://localhost:8080/music-0.0.1-SNAPSHOT/api/download/mp3
 ```
 
-El endpoint es de tipo `POST`; no se puede probar correctamente abriendo la URL directamente como una página en el navegador.
+The endpoint requires a `POST` request with a JSON body. Opening the URL directly in a browser will not perform a conversion.
 
-- **MusicController:** recibe la petición, devuelve el MP3 y gestiona la limpieza del archivo temporal.
-- **MusicService:** define las operaciones del servicio.
-- **MusicServiceImp:** valida la URL, ejecuta `yt-dlp`, configura FFmpeg y gestiona los archivos temporales.
+## Project Structure
+
+```text
+src/
+└── main/
+    ├── java/
+    │   └── com/converter_rest/music/
+    │       ├── controller/
+    │       │   └── MusicController.java
+    │       └── service/
+    │           ├── MusicService.java
+    │           └── MusicServiceImp.java
+    └── resources/
+        └── application.properties
+```
+
+- **MusicController:** handles incoming requests, returns the MP3 file, and triggers temporary-file cleanup.
+- **MusicService:** defines the service operations.
+- **MusicServiceImp:** validates YouTube URLs, executes `yt-dlp`, configures FFmpeg, and manages temporary files.
+
+## Security and Usage Notes
+
+- Protect the API with authentication if it is accessible outside a trusted private network.
+- Do not commit credentials or personal machine-specific paths to the repository.
+- `yt-dlp` may temporarily stop working if YouTube changes its access mechanisms or limits automated requests.
+- Use the application in compliance with copyright laws and the applicable terms for downloaded content.
+
+## Author
+
+Personal project developed to practise Java, Spring Boot, REST APIs, multimedia processing, and deployment to Apache Tomcat.
