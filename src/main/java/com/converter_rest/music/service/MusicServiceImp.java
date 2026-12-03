@@ -95,7 +95,7 @@ public class MusicServiceImp implements MusicService {
             }
 
             String salida = Files.exists(log)
-                    ? Files.readString(log, StandardCharsets.UTF_8)
+                    ? new String(Files.readAllBytes(log), StandardCharsets.UTF_8)
                     : "";
 
             if (proceso.exitValue() != 0) {
