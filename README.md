@@ -1,29 +1,135 @@
 # Music Converter — REST API
 
-REST API developed with **Java and Spring Boot** to download and convert audio from YouTube videos to MP3 format. The project is prepared for deployment to **Apache Tomcat** as a WAR file and integration with a frontend application.
+REST API developed with **Java and Spring Boot** to download and convert audio from YouTube videos to MP3 format.
+
+The application uses **yt-dlp** to extract audio, **Deno and yt-dlp EJS components** to support YouTube's JavaScript-based extraction, and **FFmpeg** to convert audio and embed metadata.
+
+YouTube may require authentication cookies to access videos. For this reason, the API supports a user-provided `cookies.txt` file stored securely in the server environment.
 
 ## Technologies
 
-- Java 17
+- Java 17+
 - Spring Boot
 - Spring Web
-- Apache Tomcat 10.1 or a compatible version supporting Jakarta Servlet
-- **yt-dlp** for extracting audio from videos
-- **FFmpeg** for converting audio to MP3
-
-> The Tomcat version must be compatible with the Spring Boot version and the dependencies used by the project. The application must be packaged as a WAR for external deployment.
+- Maven
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — YouTube extraction
+- [Deno](https://deno.com/) — JavaScript runtime required by the extraction components
+- [yt-dlp EJS](https://github.com/yt-dlp/yt-dlp-ejs) — YouTube JavaScript extraction support
+- [FFmpeg](https://ffmpeg.org/) — Audio conversion and metadata processing
 
 ## How It Works
 
-1. The frontend sends a YouTube video URL to the API.
-2. The backend validates the URL format.
-3. `yt-dlp` downloads and extracts the audio.
-4. FFmpeg converts the audio to MP3 using the highest quality setting.
-5. The video thumbnail and metadata are embedded when possible.
-6. The API returns the MP3 file to the client.
-7. Temporary files are deleted after the response is processed.
+1. The client sends a YouTube video URL to the API.
+2. The backend validates the URL.
+3. `yt-dlp` processes the video using the configured cookies when authentication is required.
+4. The EJS components and Deno provide the JavaScript support required by YouTube extraction.
+5. FFmpeg converts the extracted audio to MP3.
+6. The application embeds the available metadata and thumbnail when supported by the video and the configured options.
+7. The API returns the generated MP3 file.
+8. Temporary files are cleaned up after processing.
 
-The conversion process has a maximum execution time of three minutes, and playlist downloads are disabled.
+**Important:** YouTube may restrict automated requests, require authentication, or change its extraction mechanisms. Valid cookies do not guarantee that every video will be downloadable.
+
+## Requirements
+
+Before running the API, make sure the environment has:
+
+- Java and Maven, or the project's Maven Wrapper.
+- `yt-dlp` installed and accessible to the application.
+- Deno installed and accessible to `yt-dlp`.
+- FFmpeg installed and accessible to the application.
+- A valid YouTube `cookies.txt` file if the requested videos require authentication.
+
+Check the installed tools:
+
+```bash
+java -version
+yt-dlp --version
+deno --version
+ffmpeg -version
+```
+
+The executable paths and configuration must match the operating system where the API runs.
+
+## YouTube Cookies Configuration
+
+YouTube may block automated downloads with errors such as `Sign in to confirm you're not a bot`, `HTTP Error 403`, or `Requested format is not available`.
+
+To support authenticated extraction, the API uses a `cookies.txt` file exported from your own signed-in YouTube browser session.
+
+### 1. Create `cookies.txt` in the project root
+
+In the root directory of this repository (`/workspaces/MusicRest_API`), create a file named:
+
+```text
+cookies.txt
+```
+
+Paste the complete contents of your exported YouTube cookies file into it. The file must use the **Netscape HTTP Cookie File** format, not JSON.
+
+Your project directory should temporarily look like this:
+
+```text
+/workspaces/MusicRest_API/
+├── cookies.txt
+├── pom.xml
+├── src/
+└── ...
+```
+
+### 2. Move the file to the yt-dlp configuration directory
+
+Run these commands from your Codespace terminal:
+
+```bash
+mkdir -p ~/.config/yt-dlp
+chmod 700 ~/.config/yt-dlp
+mv /workspaces/MusicRest_API/cookies.txt ~/.config/yt-dlp/cookies.txt
+chmod 600 ~/.config/yt-dlp/cookies.txt
+```
+
+The `mv` command moves the file out of the repository and into the directory used by `yt-dlp`.
+
+The final file location will be:
+
+```text
+~/.config/yt-dlp/cookies.txt
+```
+
+The file will no longer be present in the project root after the move.
+
+### 3. Verify the cookies
+
+Test the configuration with:
+
+```bash
+yt-dlp -v \
+  --remote-components ejs:github \
+  --cookies "$HOME/.config/yt-dlp/cookies.txt" \
+  -F "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+Replace `VIDEO_ID` with the ID of the YouTube video you want to test.
+
+If the command lists the video's available formats, yt-dlp has successfully processed the request. This does not guarantee that every video will be accessible or that format 251 will always be available.
+
+### 4. Using cookies in the Java API
+
+The Java service must pass the following option to yt-dlp when downloading audio:
+
+```text
+--cookies /home/codespace/.config/yt-dlp/cookies.txt
+```
+
+For portability, use `$HOME/.config/yt-dlp/cookies.txt` as the configured path or resolve it from the user's home directory in Java. Ensure that the actual command built by `MusicServiceImp` includes the cookies option.
+
+### 5. Updating cookies
+
+When the cookies expire or YouTube starts rejecting requests:
+
+1. Create a new `cookies.txt` in `/workspaces/MusicRest_API`.
+2. Paste the newly exported cookie contents into it.
+3. Run the `mkdir`, `mv`, and `chmod` commands above again.
 
 ## API Endpoints
 
@@ -35,7 +141,7 @@ The conversion process has a maximum execution time of three minutes, and playli
 
 **Content-Type:** `application/json`
 
-Example request:
+#### Request
 
 ```json
 {
@@ -43,112 +149,62 @@ Example request:
 }
 ```
 
-Successful response:
+#### Successful response
 
 - HTTP status: `200 OK`
-- Binary content containing the MP3 file
 - Content type: `audio/mpeg`
-- `Content-Disposition` header to download the file using its filename
+- Binary response containing the generated MP3
+- `Content-Disposition` header to suggest a download filename
 
-Example using `curl`:
+#### Example using curl
 
 ```bash
-curl -X POST "http://localhost:8080/music/api/download/mp3" \
+curl -X POST "http://localhost:8080/api/download/mp3" \
   -H "Content-Type: application/json" \
-  -d "{\"url\":\"https://www.youtube.com/watch?v=XXXXXXXXXXX\"}" \
-  --output song.mp3
+  -d '{"url":"https://www.youtube.com/watch?v=XXXXXXXXXXX"}'
 ```
 
-The full URL depends on the context path assigned by Tomcat.
+Replace the example video URL with the URL you want to process.
 
-If the WAR file is named `music-0.0.1-SNAPSHOT.war`, the endpoint will normally be:
-
-```text
-http://localhost:8080/music-0.0.1-SNAPSHOT/api/download/mp3
-```
-
-If the application is deployed under the `/music` context path, the endpoint will be:
-
-```text
-http://localhost:8080/music/api/download/mp3
-```
+Opening the endpoint directly in a browser will not trigger a conversion because the API expects a `POST` request with a JSON body.
 
 ## Configuration
 
-The main settings are defined in `application.properties`:
+Application settings are defined in `application.properties` and the relevant service configuration.
+
+Typical settings include:
 
 ```properties
 spring.application.name=music
 
 api.cancion.mp3=/api/download/mp3
 
-ytdlp.path=C:/path/to/yt-dlp.exe
-ffmpeg.location=C:/path/to/ffmpeg/bin
+ytdlp.path=/usr/bin/yt-dlp
+ffmpeg.location=/usr/bin
 ```
 
-### yt-dlp
+These paths are examples for a Linux environment. Adjust them to match the actual installation.
 
-The `ytdlp.path` property specifies the location of the `yt-dlp` executable.
-
-### FFmpeg
-
-The `ffmpeg.location` property specifies the directory containing the FFmpeg executables required for audio conversion.
-
-**Important:** these paths must match the operating system and directory structure of the server. Windows paths will not work on Linux.
-
-For deployment to different environments, avoid committing machine-specific paths to the repository. Use environment variables or external configuration instead.
-
-## Deployment to Apache Tomcat
-
-The project is prepared to run as a Java web application using a WAR file.
-
-### 1. Configure WAR packaging
-
-In `pom.xml`, set the packaging type to:
-
-```xml
-<packaging>war</packaging>
-```
-
-The Tomcat dependency must use the `provided` scope, according to the Spring Boot version and dependency configuration.
-
-The main Spring Boot application class must extend `SpringBootServletInitializer` and override `configure()` to support deployment to an external servlet container.
-
-### 2. Build the WAR file
-
-Run the following command from the project root on Windows:
-
-```powershell
-.\mvnw.cmd clean package
-```
-
-The generated file will normally be located at:
+The cookie file should be configured using the property already supported by the Java service, or through an environment variable if the project has been configured to read one. For example, the intended Linux cookie location is:
 
 ```text
-target/music-0.0.1-SNAPSHOT.war
+/home/codespace/.config/yt-dlp/cookies.txt
 ```
 
-### 3. Deploy the application
+Do not assume that adding a new property alone enables cookie support: the Java code must pass that property to the `yt-dlp` process.
 
-Copy the WAR file into the Tomcat `webapps` directory:
+Avoid committing local machine-specific paths or secrets to the repository.
 
-```text
-apache-tomcat/
-└── webapps/
-    └── music-0.0.1-SNAPSHOT.war
-```
+## Troubleshooting
 
-Start or restart Tomcat and check the server logs to verify that the application has deployed successfully.
-
-### 4. Test the API
-
-With Tomcat running on port `8080`, use the endpoint corresponding to the deployed WAR context:
-
-```text
-http://localhost:8080/music-0.0.1-SNAPSHOT/api/download/mp3
-```
-
-The endpoint requires a `POST` request with a JSON body. Opening the URL directly in a browser will not perform a conversion.
+| Error | Possible cause or action |
+|---|---|
+| `Sign in to confirm you're not a bot` | Check whether the cookie file is valid, accessible, and passed to yt-dlp. |
+| `Requested format is not available` | Run `yt-dlp -F` with the same cookies and EJS options to inspect available formats. |
+| `HTTP Error 403` | YouTube may be rejecting the request or the cookies may be invalid. Check the verbose output. |
+| `yt-dlp` cannot find Deno or EJS components | Check the Deno installation and the `--remote-components ejs:github` configuration. |
+| `Cannot run program` | Verify the executable path and permissions for yt-dlp or FFmpeg. |
+| MP3 has no thumbnail | Check that the service enables thumbnail embedding and that the required image-conversion tools are available. |
 
 ## Project Structure
 
@@ -166,17 +222,19 @@ src/
         └── application.properties
 ```
 
-- **MusicController:** handles incoming requests, returns the MP3 file, and triggers temporary-file cleanup.
-- **MusicService:** defines the service operations.
-- **MusicServiceImp:** validates YouTube URLs, executes `yt-dlp`, configures FFmpeg, and manages temporary files.
+- **MusicController:** receives API requests, returns the MP3 response, and handles temporary-file cleanup.
+- **MusicService:** defines the music-processing service operations.
+- **MusicServiceImp:** validates YouTube URLs, executes yt-dlp, configures FFmpeg, and manages temporary files.
 
 ## Security and Usage Notes
 
-- Protect the API with authentication if it is accessible outside a trusted private network.
-- Do not commit credentials or personal machine-specific paths to the repository.
-- `yt-dlp` may temporarily stop working if YouTube changes its access mechanisms or limits automated requests.
-- Use the application in compliance with copyright laws and the applicable terms for downloaded content.
+- Never commit `cookies.txt`, authentication tokens, or other credentials to GitHub.
+- Store cookies outside the repository and restrict file permissions.
+- Use API authentication and request limits if the service is exposed publicly.
+- Avoid logging cookies, authorization headers, or other sensitive information.
+- Cookies may expire and must be refreshed when necessary.
+- Respect copyright laws and the applicable terms for downloaded content.
 
 ## Author
 
-Personal project developed to practise Java, Spring Boot, REST APIs, multimedia processing, and deployment to Apache Tomcat.
+Personal project developed to practise Java, Spring Boot, REST APIs, YouTube audio extraction, and multimedia processing.

@@ -45,12 +45,19 @@ public class MusicServiceImp implements MusicService {
 
             cmd.add(ytdlpPath);
             cmd.add("--ignore-config");
+            cmd.add("--remote-components");
+            cmd.add("ejs:github");
+            cmd.add("--cookies");
+            cmd.add(System.getProperty("user.home") + "/.config/yt-dlp/cookies.txt");
             cmd.add("--no-playlist");
             cmd.add("--no-warnings");
             cmd.add("--retries");
             cmd.add("2");
             cmd.add("--extractor-retries");
             cmd.add("2");
+
+            cmd.add("-f");
+            cmd.add("251");
 
             cmd.add("-x");
             cmd.add("--audio-format");
@@ -77,6 +84,7 @@ public class MusicServiceImp implements MusicService {
             cmd.add(url);
 
             ProcessBuilder pb = new ProcessBuilder(cmd);
+            
             pb.redirectErrorStream(true);
             pb.redirectOutput(log.toFile());
 

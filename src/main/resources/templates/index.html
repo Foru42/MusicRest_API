@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vinilo · YouTube a MP3</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Sans:wght@400;500;600&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/styles/style.css}">
+</head>
+
+<body>
+    <main data-state="idle" id="app">
+        <div class="stage" aria-hidden="true">
+            <div class="disc spin">
+                <div class="label" id="label"></div>
+            </div>
+            <div class="arm"></div>
+        </div>
+
+        <h1>Pon el enlace,<br>llévate el MP3</h1>
+        <p class="sub">Pega un vídeo de YouTube y lo convertimos a MP3 con portada y metadatos incluidos.</p>
+
+        <form id="form" novalidate>
+            <div class="field" id="field">
+                <input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+                    placeholder="https://www.youtube.com/watch?v=..." aria-label="Enlace de YouTube" required>
+                <button type="button" class="ghost" id="paste">Pegar</button>
+            </div>
+            <button class="cta" id="go" type="submit" disabled>Convertir a MP3</button>
+            <div class="bar" aria-hidden="true"><i></i></div>
+            <p class="status" id="status" role="status" aria-live="polite"></p>
+        </form>
+
+        <section class="result" id="result">
+            <h2 id="title"></h2>
+            <p class="meta" id="meta"></p>
+            <audio id="player" controls></audio>
+            <a class="dl" id="dl" href="#">Descargar MP3</a>
+            <button class="again" id="again" type="button">Convertir otra canción</button>
+        </section>
+
+        <footer>Usa esta herramienta solo con contenido que tengas derecho a descargar.</footer>
+    </main>
+
+    <script>
+        // Si el front se sirve desde Spring (static/index.html), deja la ruta relativa.
+        // Si lo abres desde otro origen, pon "http://localhost:8080/api/download/mp3"
+        // y añade @CrossOrigin + exposedHeaders = "Content-Disposition" en el controller.
+        const API_URL = "/api/download/mp3";
+        const TIMEOUT_MS = 4 * 60 * 1000;
+        const YT = /^https:\/\/((www|m|music)\.)?(youtube\.com\/watch\?v=|youtu\.be\/)[\w-]{11}([&?].*)?$/;
+
+        const $ = id => document.getElementById(id);
+        const app = $("app"), url = $("url"), go = $("go"), field = $("field"),
+            status = $("status"), label = $("label");
+        let objectUrl = null, ticker = null;
+
+        const setState = s => app.dataset.state = s;
+        const say = (t, err = false) => { status.textContent = t; status.classList.toggle("err", err); };
+        const videoId = u => (u.match(/(?:v=|youtu\.be\/)([\w-]{11})/) || [])[1];
+
+        function validate() {
+            const v = url.value.trim();
+            const ok = YT.test(v);
+            go.disabled = !ok;
+            field.classList.toggle("bad", v.length > 12 && !ok);
+            const id = ok && videoId(v);
+            label.style.backgroundImage = id ? `url(https://i.ytimg.com/vi/${id}/hqdefault.jpg)` : "";
+            if (!ok && v.length > 12) say("Ese enlace no parece un vídeo de YouTube.", true); else say("");
+        }
+        url.addEventListener("input", validate);
+
+        $("paste").addEventListener("click", async () => {
+            try { url.value = (await navigator.clipboard.readText()).trim(); validate(); url.focus(); }
+            catch { say("El navegador no dejó leer el portapapeles. Pega con Ctrl+V.", true); }
+        });
+
+        function nameFrom(res) {
+            const cd = res.headers.get("Content-Disposition") || "";
+            let m = cd.match(/filename\*=UTF-8''([^;]+)/i);
+            if (m) { try { return decodeURIComponent(m[1]); } catch { } }
+            m = cd.match(/filename="?([^";]+)"?/i);
+            return m ? m[1] : "cancion.mp3";
+        }
+
+        const steps = ["Descargando el audio…", "Convirtiendo a MP3…", "Incrustando portada y metadatos…", "Casi listo…"];
+
+        $("form").addEventListener("submit", async e => {
+            e.preventDefault();
+            if (go.disabled) return;
+            setState("loading"); go.disabled = true; url.disabled = true;
+            const t0 = Date.now();
+            ticker = setInterval(() => {
+                const s = Math.floor((Date.now() - t0) / 1000);
+                say(`${steps[Math.min(Math.floor(s / 8), steps.length - 1)]} ${s}s`);
+            }, 1000);
+            say(steps[0]);
+
+            const ctrl = new AbortController();
+            const to = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+            try {
+                const res = await fetch(API_URL, {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ url: url.value.trim() }), signal: ctrl.signal
+                });
+                if (!res.ok) {
+                    throw new Error(res.status === 400
+                        ? "YouTube rechazó ese enlace. Revisa que el vídeo sea público."
+                        : "El servidor no pudo convertir el vídeo. Prueba con otro enlace.");
+                }
+                const blob = await res.blob();
+                const name = nameFrom(res);
+                if (objectUrl) URL.revokeObjectURL(objectUrl);
+                objectUrl = URL.createObjectURL(blob);
+                $("title").textContent = name.replace(/\.mp3$/i, "");
+                $("meta").textContent = `MP3 · ${(blob.size / 1048576).toFixed(1)} MB · ${Math.round((Date.now() - t0) / 1000)} s`;
+                $("player").src = objectUrl;
+                $("dl").href = objectUrl; $("dl").download = name;
+                setState("done"); say("");
+            } catch (err) {
+                setState("idle");
+                say(err.name === "AbortError" ? "La conversión tardó demasiado. Prueba con un vídeo más corto."
+                    : err instanceof TypeError ? "No se pudo conectar con el servidor. ¿Está arrancado en el puerto 8080?"
+                        : err.message, true);
+            } finally {
+                clearTimeout(to); clearInterval(ticker);
+                url.disabled = false; validate_after();
+            }
+        });
+        function validate_after() { go.disabled = !YT.test(url.value.trim()); }
+
+        $("again").addEventListener("click", () => {
+            $("player").pause(); setState("idle");
+            url.value = ""; validate(); url.focus();
+        });
+    </script>
+</body>
+
+</html>
