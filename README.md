@@ -77,26 +77,30 @@ Your project directory should temporarily look like this:
 └── ...
 ```
 
-### 2. Move the file to the yt-dlp configuration directory
+### 2. Move the cookies into secure storage
 
-Run these commands from your Codespace terminal:
+The project includes a script named actualizar-cookies.sh to automate this operation.
+
+Run the following command in the Codespaces terminal:
 
 ```bash
-mkdir -p ~/.config/yt-dlp
-chmod 700 ~/.config/yt-dlp
-mv /workspaces/MusicRest_API/cookies.txt ~/.config/yt-dlp/cookies.txt
-chmod 600 ~/.config/yt-dlp/cookies.txt
+bash /workspaces/MusicRest_API/actualizar-cookies.sh
 ```
 
-The `mv` command moves the file out of the repository and into the directory used by `yt-dlp`.
-
-The final file location will be:
+The script moves cookies.txt to:
 
 ```text
 ~/.config/yt-dlp/cookies.txt
 ```
 
-The file will no longer be present in the project root after the move.
+It also creates the destination directory and applies restrictive file permissions.
+
+Expected output:
+
+```text
+Cookies actualizadas correctamente.
+Ubicación: /home/codespace/.config/yt-dlp/cookies.txt
+```
 
 ### 3. Verify the cookies
 
