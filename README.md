@@ -195,6 +195,13 @@ Do not assume that adding a new property alone enables cookie support: the Java 
 
 Avoid committing local machine-specific paths or secrets to the repository.
 
+### 5. Start the Spring Boot application
+
+From the project root, run:
+```text
+./mvnw spring-boot:run
+```
+
 ## Troubleshooting
 
 | Error | Possible cause or action |
